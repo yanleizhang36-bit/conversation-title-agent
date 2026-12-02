@@ -1,0 +1,8 @@
+# 用法：java -jar conversation-title-agent.jar --spring.profiles.active=mysql
+# 数据库需要事先建好：CREATE DATABASE conversation_title;
+# 其余配置（模型、title-agent.*）沿用 application.yml。
+spring:
+  datasource:
+    url: ${DATASOURCE_URL:jdbc:mysql://localhost:3306/conversation_title}
+    username: ${DATASOURCE_USERNAME:root}
+    password: ${DATASOURCE_PASSWORD:}

@@ -1,0 +1,5 @@
+spring:
+  ai:
+    openai:
+      # Spring AI refuses to create the model bean without a key; the tests never call the real model.
+      api-key: test-key

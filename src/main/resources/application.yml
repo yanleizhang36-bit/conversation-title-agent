@@ -1,0 +1,67 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: conversation-title-agent
+  datasource:
+    # 默认：H2 本地文件库，零安装，数据保存在工作目录的 ./data/ 下，重启不丢。
+    # 切换 MySQL / PostgreSQL：加上 --spring.profiles.active=mysql 或 postgresql（见 README）。
+    url: ${DATASOURCE_URL:jdbc:h2:file:./data/conversation-title;DB_CLOSE_ON_EXIT=FALSE}
+    username: ${DATASOURCE_USERNAME:sa}
+    password: ${DATASOURCE_PASSWORD:}
+  sql:
+    init:
+      # 启动时执行 schema.sql（建表语句是 IF NOT EXISTS，可重复执行）
+      mode: always
+  jackson:
+    mapper:
+      # 允许 "role": "user" 这样的小写枚举值
+      accept-case-insensitive-enums: true
+  ai:
+    retry:
+      # 标题调用要快速失败：Spring AI 默认最多尝试 10 次、间隔 2s 起每次 ×5 递增，
+      # 中转站故障时一次调用会长时间占住后台线程，兜底标题也要等它结束才会写入。
+      # 4xx（鉴权、请求格式错误）不重试，这点由 spring.ai.retry.on-client-errors=false 保证。
+      max-attempts: 3
+      backoff:
+        initial-interval: 1s
+        multiplier: 2
+        max-interval: 4s
+    openai:
+      # 任意 OpenAI 兼容服务均可：只换 base-url 和 model
+      api-key: ${OPENAI_API_KEY}
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com}
+      chat:
+        options:
+          model: ${OPENAI_MODEL:gpt-4o-mini}
+    chat:
+      memory:
+        repository:
+          jdbc:
+            # 每次启动都让 Spring AI 建一次 SPRING_AI_CHAT_MEMORY（它的初始化器遇到“已存在”会跳过）。
+            # 主 agent 和本服务共用这张表：主 agent 往里写对话，本服务从这里读。
+            initialize-schema: always
+
+# 标题子 agent
+title-agent:
+  # 留空 = 沿用上面的主模型；也可以指定一个更小更快的模型
+  model: ${TITLE_AGENT_MODEL:}
+  temperature: 0.2
+  # GLM 系列是推理模型，默认先“思考”再回答；归纳标题用不上推理。
+  # 关闭后实测（GLM-5.3，各 3 次）：5.5~7.5s → 1.0~1.2s；输出 token 645 → 13（单次采样）。
+  # 换成不支持 thinking 参数的服务（例如 OpenAI 官方接口）时设为 false：TITLE_AGENT_DISABLE_THINKING=false
+  disable-thinking: ${TITLE_AGENT_DISABLE_THINKING:true}
+  # 其他要原样追加到请求体里的服务商特有参数（例如 Qwen3 的 enable_thinking: false）
+  extra-body: {}
+  # 中文标题的最大长度（Unicode 字符数）。英文标题的上限是它的两倍：
+  # 一个汉字的显示宽度约等于两个拉丁字符。
+  max-length: 24
+  # 参与归纳的最多消息条数（超出时保留开头 2 条 + 最近的若干条）
+  max-messages: 20
+  # 单条消息最多保留的字符数
+  max-chars-per-message: 600
+  # 每新增多少条消息重新归纳一次；0 = 只在首次生成
+  refresh-interval: 10
+  # 模型调用失败后先写入兜底标题，至少隔这么久才重试
+  fallback-retry-after: 60s
